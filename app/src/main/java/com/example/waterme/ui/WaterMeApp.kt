@@ -1,83 +1,76 @@
-/*
- * Copyright (C) 2023 The Android Open Source Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
 
 package com.example.waterme.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme.typography
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.example.waterme.data.Reminder
-import com.example.waterme.model.Plant
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.waterme.ui.theme.WaterMeTheme
 import com.example.waterme.FIVE_SECONDS
 import com.example.waterme.ONE_DAY
-import com.example.waterme.R
 import com.example.waterme.SEVEN_DAYS
 import com.example.waterme.THIRTY_DAYS
+import com.example.waterme.R
 import com.example.waterme.data.DataSource
-import androidx.compose.ui.tooling.preview.Preview
+import com.example.waterme.data.Reminder
+import com.example.waterme.model.Plant
+import com.example.waterme.ui.theme.WaterMeTheme
 import java.util.concurrent.TimeUnit
 
+private val BackgroundColor = Color(0xFFF5F7F0)
+private val PrimaryGreen = Color(0xFF315C43)
+private val LightGreen = Color(0xFFE4EEDF)
+private val DryBackground = Color(0xFFFFE8D8)
+private val DryColor = Color(0xFF9A4D2B)
+
 @Composable
-fun WaterMeApp(waterViewModel: WaterViewModel = viewModel(factory = WaterViewModel.Factory)) {
-    val layoutDirection = LocalLayoutDirection.current
+fun WaterMeApp(
+    waterViewModel: WaterViewModel = viewModel(factory = WaterViewModel.Factory)
+) {
     WaterMeTheme {
         Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(
-                    start = WindowInsets.safeDrawing.asPaddingValues()
-                        .calculateStartPadding(layoutDirection),
-                    end = WindowInsets.safeDrawing.asPaddingValues()
-                        .calculateEndPadding(layoutDirection)
-                ),
+            modifier = Modifier.fillMaxSize(),
+            color = BackgroundColor
         ) {
             PlantListContent(
                 plants = waterViewModel.plants,
-                onScheduleReminder = { waterViewModel.scheduleReminder(it) }
+                wateringDeadlines = waterViewModel.wateringDeadlines,
+                currentTimeMillis = waterViewModel.currentTimeMillis,
+                onScheduleReminder = { waterViewModel.scheduleReminder(it) },
+                onWaterPlant = { waterViewModel.markPlantWatered(it) }
             )
         }
     }
@@ -86,61 +79,312 @@ fun WaterMeApp(waterViewModel: WaterViewModel = viewModel(factory = WaterViewMod
 @Composable
 fun PlantListContent(
     plants: List<Plant>,
+    wateringDeadlines: Map<String, Long>,
+    currentTimeMillis: Long,
     onScheduleReminder: (Reminder) -> Unit,
+    onWaterPlant: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedPlant by rememberSaveable { mutableStateOf(plants[0]) }
-    var showReminderDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedPlant by remember { mutableStateOf<Plant?>(null) }
+
     LazyColumn(
-        contentPadding = PaddingValues(dimensionResource(id = R.dimen.padding_medium)),
-        verticalArrangement = Arrangement.spacedBy(dimensionResource(id = R.dimen.padding_medium)),
-        modifier = modifier
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = 20.dp,
+            vertical = 24.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        items(items = plants) {
-            PlantListItem(
-                plant = it,
-                onItemSelect = { plant ->
-                    selectedPlant = plant
-                    showReminderDialog = true
-                },
+        item {
+            HeaderSection()
+        }
+
+        item {
+            OverviewCard(numberOfPlants = plants.size)
+        }
+
+        item {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Bộ sưu tập của bạn",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryGreen
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Text(
+                    text = "${plants.size} cây",
+                    color = PrimaryGreen,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+
+        items(plants) { plant ->
+            val plantName = stringResource(plant.name)
+
+            PlantListItem(
+                plant = plant,
+                deadline = wateringDeadlines[plantName],
+                currentTimeMillis = currentTimeMillis,
+                onItemSelect = { selectedPlant = it },
+                onWaterPlant = { onWaterPlant(plantName) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        item {
+            Text(
+                text = "Chăm sóc cây mỗi ngày 🌱",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                color = PrimaryGreen,
+                fontWeight = FontWeight.Medium
             )
         }
     }
-    if (showReminderDialog) {
+
+    selectedPlant?.let { plant ->
         ReminderDialogContent(
-            onDialogDismiss = { showReminderDialog = false },
-            plantName = stringResource(selectedPlant.name),
+            onDialogDismiss = { selectedPlant = null },
+            plantName = stringResource(plant.name),
             onScheduleReminder = onScheduleReminder
         )
     }
 }
 
 @Composable
-fun PlantListItem(plant: Plant, onItemSelect: (Plant) -> Unit, modifier: Modifier = Modifier) {
-    Card(modifier = modifier
-        .clickable { onItemSelect(plant) }
+private fun HeaderSection() {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(
+        Text(
+            text = "GOOD MORNING ☀️",
+            color = PrimaryGreen,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            text = "Khu vườn của tôi",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            color = PrimaryGreen
+        )
+
+        Text(
+            text = "Hãy dành một chút thời gian chăm sóc cây nhé!",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.Gray
+        )
+    }
+}
+
+@Composable
+private fun OverviewCard(numberOfPlants: Int) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = PrimaryGreen
+        )
+    ) {
+        Row(
             modifier = Modifier
-                .padding(dimensionResource(id = R.dimen.padding_medium))
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .fillMaxWidth()
+                .padding(22.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Khu vườn xanh",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Text(
+                    text = "Bạn đang quản lý $numberOfPlants chậu cây",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                Text(
+                    text = "Chăm sóc tốt, cây sẽ luôn xanh!",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+
             Text(
-                text = stringResource(plant.name),
-                modifier = Modifier.fillMaxWidth(),
-                style = typography.headlineSmall,
-                textAlign = TextAlign.Center
-            )
-            Text(text = stringResource(plant.type), style = typography.titleMedium)
-            Text(text = stringResource(plant.description), style = typography.titleMedium)
-            Text(
-                text = "${stringResource(R.string.water)} ${stringResource(plant.schedule)}",
-                style = typography.titleMedium
+                text = "🪴",
+                fontSize = 55.sp
             )
         }
+    }
+}
+
+@Composable
+fun PlantListItem(
+    plant: Plant,
+    deadline: Long?,
+    currentTimeMillis: Long,
+    onItemSelect: (Plant) -> Unit,
+    onWaterPlant: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val plantName = stringResource(plant.name)
+
+    val emoji = when {
+        plantName.contains("lithop", ignoreCase = true) -> "🪨"
+        plantName.contains("carrot", ignoreCase = true) -> "🥕"
+        plantName.contains("peony", ignoreCase = true) -> "🌸"
+        plantName.contains("pothos", ignoreCase = true) -> "🌿"
+        plantName.contains("fiddle", ignoreCase = true) -> "🪴"
+        plantName.contains("strawberry", ignoreCase = true) -> "🍓"
+        else -> "🌱"
+    }
+
+    val remainingMillis = deadline?.minus(currentTimeMillis)
+    val isDue = remainingMillis != null && remainingMillis <= 0L
+
+    val cardColor = if (isDue) DryBackground else Color.White
+    val plantColor = if (isDue) DryColor else PrimaryGreen
+    val plantBackground = if (isDue) Color(0xFFFFD6BD) else LightGreen
+
+    Card(
+    onClick = { onItemSelect(plant) },
+    modifier = modifier,
+    shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = cardColor
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = 2.dp
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(plantBackground),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isDue) "🥀" else emoji,
+                        fontSize = 38.sp
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = plantName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = plantColor
+                    )
+
+                    Text(
+                        text = stringResource(plant.type),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
+                    )
+
+                    Text(
+                        text = stringResource(plant.schedule),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = plantColor,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Text(
+                    text = "›",
+                    fontSize = 30.sp,
+                    color = plantColor
+                )
+            }
+
+            when {
+                deadline == null -> {
+                    Text(
+                        text = "Chưa đặt lịch tưới",
+                        color = Color.Gray,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                isDue -> {
+                    Text(
+                        text = "⚠ ĐÃ ĐẾN GIỜ TƯỚI - CÂY ĐANG THIẾU NƯỚC",
+                        color = DryColor,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Button(
+                        onClick = onWaterPlant,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PrimaryGreen
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("💧 Tưới cây")
+                    }
+                }
+
+                else -> {
+                    Text(
+                        text = "💧 Còn ${formatRemainingTime(remainingMillis!!)} đến lần tưới tiếp theo",
+                        color = PrimaryGreen,
+                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatRemainingTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+
+    val days = totalSeconds / 86400L
+    val hours = (totalSeconds % 86400L) / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+
+    return if (days > 0) {
+        "${days} ngày ${hours.toString().padStart(2, '0')}:${
+            minutes.toString().padStart(2, '0')
+        }:${seconds.toString().padStart(2, '0')}"
+    } else {
+        "${hours.toString().padStart(2, '0')}:${
+            minutes.toString().padStart(2, '0')
+        }:${seconds.toString().padStart(2, '0')}"
     }
 }
 
@@ -159,39 +403,59 @@ fun ReminderDialogContent(
     )
 
     AlertDialog(
-        onDismissRequest = { onDialogDismiss() },
-        confirmButton = {},
-        title = { Text(stringResource(R.string.remind_me, plantName)) },
+        onDismissRequest = onDialogDismiss,
+        modifier = modifier,
+        title = {
+            Text(
+                text = "Nhắc tưới cây 🌱",
+                color = PrimaryGreen,
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column {
-                reminders.forEach {
-                    Text(
-                        text = stringResource(it.durationRes),
-                        modifier = Modifier
-                            .clickable {
-                                onScheduleReminder(it)
-                                onDialogDismiss()
-                            }
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                    )
+                Text(
+                    text = "Bạn muốn nhắc tưới $plantName sau bao lâu?",
+                    color = Color.DarkGray
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                reminders.forEach { reminder ->
+                    TextButton(
+                        onClick = {
+                            onScheduleReminder(reminder)
+                            onDialogDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(reminder.durationRes),
+                            color = PrimaryGreen
+                        )
+                    }
                 }
             }
         },
-        modifier = modifier
+        confirmButton = {
+            TextButton(onClick = onDialogDismiss) {
+                Text("Đóng", color = PrimaryGreen)
+            }
+        },
+        containerColor = Color.White
     )
 }
 
-@Preview(showBackground = true)
-@Composable
-fun PlantListItemPreview() {
-    WaterMeTheme {
-        PlantListItem(DataSource.plants[0], {})
-    }
-}
-
-@Preview(showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true)
 @Composable
 fun PlantListContentPreview() {
-    PlantListContent(plants = DataSource.plants, onScheduleReminder = {})
+    WaterMeTheme {
+        PlantListContent(
+            plants = DataSource.plants,
+            wateringDeadlines = emptyMap(),
+            currentTimeMillis = System.currentTimeMillis(),
+            onScheduleReminder = {},
+            onWaterPlant = {}
+        )
+    }
 }
